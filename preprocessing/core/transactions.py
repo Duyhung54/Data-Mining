@@ -91,3 +91,79 @@ def build_transactions_train(
     transactions["userId"] = transactions["userId"].astype("int32")
 
     return transactions[["userId", "items", "n_items"]]
+
+
+def build_dislike_transactions_train(
+    interactions_train: pd.DataFrame,
+    movies_clean: pd.DataFrame,
+    dislike_threshold: float = 2.0,
+    include_movie_tokens: bool = True,
+    include_genre_tokens: bool = True,
+) -> pd.DataFrame:
+    """Build per-user dislike basket transactions from train interactions.
+
+    Story B.2 (Anti-Preference Rules) counterpart to build_transactions_train().
+    A user's "dislike basket" contains genre/movie tokens from films they rated
+    at or below ``dislike_threshold``.  Only train interactions are used to
+    prevent leakage.
+
+    Parameters
+    ----------
+    interactions_train : pd.DataFrame
+        Must have columns ``userId``, ``movieId``, ``rating``.
+    movies_clean : pd.DataFrame
+        Must have columns ``movieId``, ``genres_list`` (list[str]).
+    dislike_threshold : float
+        Ratings at or below this value are treated as dislikes (default 2.0).
+    include_movie_tokens : bool
+        If True, add ``movie:<id>`` tokens for disliked movies.
+    include_genre_tokens : bool
+        If True, add ``genre:<name>`` tokens for genres of disliked movies.
+
+    Returns
+    -------
+    pd.DataFrame
+        Columns: ``userId`` (int32), ``items`` (list[str]), ``n_items`` (int32).
+        One row per user who has at least one dislike interaction.
+    """
+    disliked = interactions_train[interactions_train["rating"] <= dislike_threshold][
+        ["userId", "movieId"]
+    ].drop_duplicates()
+
+    token_frames: list[pd.DataFrame] = []
+
+    if include_movie_tokens and not disliked.empty:
+        movie_tokens = disliked.copy()
+        movie_tokens["item"] = movie_tokens["movieId"].map(_tokenize_movie)
+        token_frames.append(movie_tokens[["userId", "item"]])
+
+    if include_genre_tokens and not disliked.empty:
+        genre_lookup = (
+            movies_clean[["movieId", "genres_list"]]
+            .explode("genres_list")
+            .rename(columns={"genres_list": "genre"})
+        )
+        genre_lookup = genre_lookup[genre_lookup["genre"].notna()]
+        if not genre_lookup.empty:
+            genre_tokens = disliked.merge(genre_lookup, on="movieId", how="inner")
+            if not genre_tokens.empty:
+                genre_tokens["item"] = genre_tokens["genre"].map(_tokenize_genre)
+                token_frames.append(genre_tokens[["userId", "item"]])
+
+    if not token_frames:
+        empty_out = pd.DataFrame(columns=["userId", "items", "n_items"])
+        empty_out["userId"] = empty_out["userId"].astype("int32")
+        empty_out["n_items"] = empty_out["n_items"].astype("int32")
+        return empty_out
+
+    tokens = pd.concat(token_frames, ignore_index=True).drop_duplicates()
+    dislike_transactions = (
+        tokens.groupby("userId", observed=True)["item"]
+        .agg(lambda xs: sorted(set(xs)))
+        .rename("items")
+        .reset_index()
+    )
+    dislike_transactions["n_items"] = dislike_transactions["items"].map(len).astype("int32")
+    dislike_transactions["userId"] = dislike_transactions["userId"].astype("int32")
+
+    return dislike_transactions[["userId", "items", "n_items"]]

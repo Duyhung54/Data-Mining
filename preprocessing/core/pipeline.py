@@ -475,6 +475,27 @@ def run_pipeline(
         logger.info("✓ movie_features_train.parquet written (%d rows)", len(movie_features_train))
         logger.info("✓ transactions_train.parquet written (%d rows)", len(transactions_train))
 
+        # ── B.2 sub-step: dislike transactions ──────────────────────────────
+        logger.info("Building dislike_transactions_train (Story B.2)...")
+        movies_for_dislike = pd.read_parquet(run_paths.tables_dir / "dim_movies_clean.parquet")
+        dislike_transactions_train = transactions.build_dislike_transactions_train(
+            interactions_train=train_df,
+            movies_clean=movies_for_dislike,
+            dislike_threshold=config.dislike_threshold,
+            include_movie_tokens=True,
+            include_genre_tokens=True,
+        )
+        del movies_for_dislike
+        dislike_txn_path = run_paths.tables_dir / "dislike_transactions_train.parquet"
+        dislike_transactions_train.to_parquet(dislike_txn_path, index=False)
+        logger.info(
+            "✓ dislike_transactions_train.parquet written (%d rows, threshold≤%.1f)",
+            len(dislike_transactions_train),
+            config.dislike_threshold,
+        )
+        del dislike_transactions_train
+
+
         phase4_report = {
             "run_id": run_paths.run_dir.name,
             "phase": "feature_factory",

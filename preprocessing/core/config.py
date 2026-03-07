@@ -27,6 +27,11 @@ class PipelineConfig:
     min_tag_freq: int = 10  # Tag vocabulary filtering
     random_seed: int = 42  # Reproducibility
 
+    # Story B.2: Anti-Preference Rules knobs
+    dislike_threshold: float = 2.0       # Rating <= this → "dislike" basket
+    b2_min_token_df: int = 5              # Min basket doc-freq for dislike vocab
+    b2_min_items_per_basket: int = 2      # Min items in a dislike basket
+
     # Phase 4.5: Reduction knobs (for transactions_train_reduced.parquet / Story B.1)
     # Token families to retain in reduced transactions.
     # Use ("genre",) for cheapest run; ("genre", "movie", "tag") for full.
@@ -74,3 +79,9 @@ class PipelineConfig:
             raise ValueError(f"reduction_max_items_per_basket must be >= 1 or None, got {self.reduction_max_items_per_basket}")
         if self.reduction_sample_frac is not None and not (0.0 < self.reduction_sample_frac <= 1.0):
             raise ValueError(f"reduction_sample_frac must be in (0, 1] or None, got {self.reduction_sample_frac}")
+        if self.dislike_threshold < 0:
+            raise ValueError(f"dislike_threshold must be >= 0, got {self.dislike_threshold}")
+        if self.b2_min_token_df < 1:
+            raise ValueError(f"b2_min_token_df must be >= 1, got {self.b2_min_token_df}")
+        if self.b2_min_items_per_basket < 1:
+            raise ValueError(f"b2_min_items_per_basket must be >= 1, got {self.b2_min_items_per_basket}")
